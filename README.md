@@ -17,7 +17,8 @@ hamster joins your order.
 
 
 Every visit gets a **spin-the-wheel** popup after 10 seconds: every slice wins a discount code
-(5–30% off) that is applied to the cart automatically. Codes can also be typed
+(5–30% off) that is applied to the cart automatically. Press the button, tap the
+hamster in the middle, or grab the wheel and flick it. Codes can also be typed
 in the cart.
 
 Checkout takes Apple Pay. Tap the apples (red ones are worth $5, the rare green
@@ -46,6 +47,7 @@ uv run streamlit run app.py
 | `hamster_images/hamster_what.JPG` | Also the shop's logo and browser-tab icon. |
 | `products.py` | The catalog (names, moods, descriptions, prices $50–$100) and the fruit for the checkout game. Edit freely. |
 | `shop/index.html`, `shop/styles.css`, `shop/app.js` | The storefront: layout, styles, cart and animations. |
+| `shop/vendor/gsap.min.js` | [GSAP](https://gsap.com) 3.15.1, the animation library, inlined into the page. |
 | `hamster_images/` | The hamster drawings (the products). Each new drop gets its own folder (`wave_2/`, `wave_3/`…); the newest folder's hamsters are tagged NEW. |
 | `food_icons/` | The fruit that falls during the Apple Pay checkout. |
 

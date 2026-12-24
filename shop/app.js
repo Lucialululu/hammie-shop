@@ -158,7 +158,7 @@
     heroArt.appendChild(layer);
     layers.push({ el: layer, depth: h.depth });
   });
-  requestAnimationFrame(() => heroArt.classList.add("ready"));
+  requestAnimationFrame(() => requestAnimationFrame(() => heroArt.classList.add("ready")));
 
   // Spring toward the pointer: decorative, so it gets momentum instead of 1:1 tracking.
   if (!reduceMotion && finePointer) {
@@ -253,7 +253,7 @@
   /* Filters: All, New (the latest drop), On sale, Saved. */
   const FILTERS = [
     { id: "all", label: "All", test: () => true },
-    { id: "new", label: "New", isNew: true, test: (p) => p.new },
+    { id: "new", label: "New", test: (p) => p.new },
     { id: "sale", label: "On sale", test: (p) => !!p.compare },
     { id: "saved", label: "Saved", test: (p) => saved.has(p.id) },
   ];
@@ -263,7 +263,7 @@
     filtersEl.innerHTML = FILTERS.map((f) => {
       const n = PRODUCTS.filter(f.test).length;
       return `<button role="radio" aria-checked="${f.id === filter}" data-filter="${f.id}">
-        ${f.isNew ? `<span class="chip-new">NEW</span>` : esc(f.label)}<span class="f-count">${n}</span>
+        ${esc(f.label)}<span class="f-count">${n}</span>
       </button>`;
     }).join("");
   }
@@ -489,7 +489,7 @@
       return;
     }
     const open = e.target.closest("[data-open]");
-    if (open) openProduct(open.dataset.open);
+    if (open) openProduct(open.dataset.open, open);
   });
 
   /* ------------------------------------------------------------------ */
@@ -506,36 +506,66 @@
   }
 
   let detailFrom = "home"; // where the product page's back button returns to
+  let detailId = null;     // the hamster on the product page
+
+  // Swap views. When both sides show the same hamster, its picture travels
+  // from one to the other (View Transitions); otherwise the new view fades in.
+  function swapView(view, update, from, findTo) {
+    if (reduceMotion || !document.startViewTransition) { update(); enter(view); return; }
+    const NAME = "hammie";
+    if (from) from.style.viewTransitionName = NAME;
+    let to = null;
+    const vt = document.startViewTransition(() => {
+      if (from) from.style.viewTransitionName = "";
+      update();
+      to = from && findTo ? findTo() : null;
+      if (to) { to.style.viewTransitionName = NAME; view.classList.remove("view-enter"); }
+      else enter(view);
+    });
+    vt.ready.catch(() => {}); // skipped by a newer navigation: nothing to do
+    vt.finished.catch(() => {}).then(() => { if (to) to.style.viewTransitionName = ""; });
+  }
+  const onScreen = (el) => {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.bottom > 0 && r.top < innerHeight;
+  };
 
   function showHome(anchor) {
     const wasDetail = !detail.hidden || !purchasesView.hidden;
-    if (wasDetail) {
+    const scroll = () => {
+      if (anchor === "back") { scrollTo({ top: lastHomeScroll, behavior: "instant" }); return; }
+      const target = anchor === "top" ? 0 : $(`#${anchor}`).getBoundingClientRect().top + scrollY - $("#nav").offsetHeight + 1;
+      scrollTo({ top: target, behavior: wasDetail || reduceMotion ? "instant" : "smooth" });
+    };
+    if (!wasDetail) return scroll();
+    const big = detail.hidden ? null : $("#tilt", detail);
+    swapView(home, () => {
       detail.hidden = true;
       purchasesView.hidden = true;
       home.hidden = false;
       renderRecent();
-      enter(home);
-    }
-    if (anchor === "back") {
-      scrollTo({ top: lastHomeScroll, behavior: "instant" });
-      return;
-    }
-    const target = anchor === "top" ? 0 : $(`#${anchor}`).getBoundingClientRect().top + scrollY - $("#nav").offsetHeight + 1;
-    scrollTo({ top: target, behavior: wasDetail || reduceMotion ? "instant" : "smooth" });
+      scroll();
+    }, anchor === "back" && onScreen(big) ? big : null, () => {
+      const card = $(`[data-open="${detailId}"]`, grid);
+      return onScreen(card) ? card : null;
+    });
   }
 
-  function openProduct(id) {
+  function openProduct(id, from) {
     const p = byId[id];
     if (!p) return;
     if (!home.hidden) lastHomeScroll = scrollY;
     detailFrom = purchasesView.hidden ? "home" : "purchases";
     pushRecent(id);
     let qty = 1;
+    detailId = id;
 
     const others = PRODUCTS.filter((o) => o.id !== id);
     const start = (PRODUCTS.indexOf(p) * 5) % others.length;
     const related = [0, 1, 2, 3].map((k) => others[(start + k * 4) % others.length]);
 
+    swapView(detail, () => {
     detail.innerHTML = `
       <div class="shell detail-wrap">
         <button class="back" data-back><span class="arr">←</span> ${detailFrom === "purchases" ? "MY HAMSTERS" : "ALL HAMSTERS"}</button>
@@ -548,7 +578,7 @@
             <h1 class="detail-title">${esc(p.name)}</h1>
             <p class="detail-price">${priceHTML(p)}</p>
             <p class="desc">${esc(p.blurb)}</p>
-            <p class="specs">• Hand-drawn original • One of ${PRODUCTS.length} moods • Ships in a tiny cardboard box • 100% hamster, 0% assembly</p>
+            <ul class="specs"><li>Hand-drawn original</li><li>One of ${PRODUCTS.length} moods</li><li>Ships in a tiny cardboard box</li><li>100% hamster, 0% assembly</li></ul>
             <div class="box buyrow">
               <div class="step" aria-label="Quantity">
                 <button data-step="-1" aria-label="Decrease quantity">−</button>
@@ -591,13 +621,17 @@
     purchasesView.hidden = true;
     detail.hidden = false;
     scrollTo({ top: 0, behavior: "instant" });
-    enter(detail);
+    if (!reduceMotion) {
+      gsap.from($(".detail-info", detail).children, { y: 18, opacity: 0, duration: 0.55, ease: "power3.out", stagger: 0.04, delay: 0.06, clearProps: "opacity,transform" });
+    }
 
     // Quantity
     const out = $("#qty", detail);
     $$("[data-step]", detail).forEach((b) => b.addEventListener("click", () => {
+      const was = qty;
       qty = Math.max(1, Math.min(99, qty + Number(b.dataset.step)));
       out.textContent = qty;
+      if (qty !== was) rollNumber(out, qty - was);
     }));
 
     // Add to cart: label morphs to ADDED, the hamster flies to the cart.
@@ -618,6 +652,14 @@
 
     $("[data-back]", detail).addEventListener("click", () => (detailFrom === "purchases" ? showPurchases() : showHome("back")));
     setupTilt($("#tilt", detail));
+    }, from && onScreen(from) ? from : null, () => $("#tilt", detail));
+  }
+
+  // A changed number rolls in from the direction it moved.
+  function rollNumber(el, dir) {
+    if (reduceMotion || !el) return;
+    el.animate([{ transform: `translateY(${dir > 0 ? 70 : -70}%)`, opacity: 0 }, { transform: "none", opacity: 1 }],
+      { duration: 220, easing: EASE_OUT });
   }
 
   // Decorative 3D tilt on the big product image, sprung so it has weight.
@@ -719,6 +761,9 @@
     drawer.classList.add("open");
     scrim.classList.add("open");
     document.body.classList.add("locked");
+    if (!reduceMotion) {
+      gsap.from([...body.children, ...foot.children], { x: 36, opacity: 0, duration: 0.5, ease: "power3.out", stagger: { amount: 0.24 }, delay: 0.08, clearProps: "opacity,transform" });
+    }
     setTimeout(() => $("#drawerClose").focus({ preventScroll: true }), 50);
   }
   function closeCart() {
@@ -736,7 +781,7 @@
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (game) { if (game.running) cancelPay(); return; }
-    if (!wheelModal.hidden) { closeWheel(); return; }
+    if (wheelModal.classList.contains("open")) { closeWheel(); return; }
     if (pagesMenu.classList.contains("open")) { setMenu(false); pagesBtn.focus(); return; }
     closeCart();
   });
@@ -853,7 +898,10 @@
       line.qty = Math.min(99, line.qty);
       save(); updateBadge(false); renderCart();
       const again = $(`[data-key="${line.key}"] [data-line-step="${step.dataset.lineStep}"]`, body);
-      if (again) again.focus({ preventScroll: true });
+      if (again) {
+        again.focus({ preventScroll: true });
+        rollNumber(again.closest(".step").querySelector("output"), Number(step.dataset.lineStep));
+      }
       return;
     }
     if (e.target.closest("[data-remove]")) removeLine(lineEl, line);
@@ -1235,12 +1283,13 @@
   function showPurchases() {
     closeCart();
     if (!home.hidden) lastHomeScroll = scrollY;
-    home.hidden = true;
-    detail.hidden = true;
-    purchasesView.hidden = false;
-    renderPurchases();
-    scrollTo({ top: 0, behavior: "instant" });
-    enter(purchasesView);
+    swapView(purchasesView, () => {
+      home.hidden = true;
+      detail.hidden = true;
+      purchasesView.hidden = false;
+      renderPurchases();
+      scrollTo({ top: 0, behavior: "instant" });
+    });
   }
 
   // Tap to reveal: the card flips over and the name fades in.
@@ -1282,6 +1331,8 @@
   const wheelModal = $("#wheelModal");
   const wheelEl = $("#wheel");
   const pointerEl = $("#wheelPointer");
+  const stageEl = $("#wheelStage");
+  const hubEl = $("#wheelHub");
   const spinBtn = $("#spinBtn");
   const spinPill = $("#spinPill");
   // The spin is remembered for this visit only (sessionStorage), so every new
@@ -1298,32 +1349,94 @@
   let spinning = false;
   let wheelLastFocus = null;
 
-  $("#hubImg").src = DATA.logo;
+  // The hamster in the hub reacts to what the wheel is doing.
+  const FACES = { idle: "what", spin: "shocked", win: "glad", big: "happy_tears", jackpot: "tongue" };
+  const hubFace = $("#hubFace");
+  hubFace.innerHTML = Object.entries(FACES).filter(([, id]) => byId[id])
+    .map(([k, id]) => `<img data-face="${k}" src="${byId[id].img}" alt="" draggable="false">`).join("");
+  function setFace(name) {
+    const next = $(`[data-face="${name}"]`, hubFace) || hubFace.firstElementChild;
+    if (!next || next.classList.contains("on")) return;
+    $$("img", hubFace).forEach((i) => i.classList.toggle("on", i === next));
+    if (!reduceMotion) gsap.fromTo(hubEl, { scale: 0.86 }, { scale: 1, duration: 0.8, ease: "elastic.out(1, 0.45)", overwrite: true });
+  }
+  setFace("idle");
 
+  // Two drawings: the disc turns, the rim and its lights stay still.
+  const BULBS = 24;
   (function drawWheel() {
     const polar = (r, deg) => {
       const a = ((deg - 90) * Math.PI) / 180;
       return [(r * Math.cos(a)).toFixed(2), (r * Math.sin(a)).toFixed(2)];
     };
-    let svg = `<svg viewBox="-106 -106 212 212"><circle r="104" fill="#0e0e18" stroke="rgba(244,242,238,.24)" stroke-width="1"/>`;
+    let disc = `<svg viewBox="-106 -106 212 212"><circle r="95" fill="#07070d"/>`;
     SLICES.forEach((pct, i) => {
       const a0 = i * SEG, a1 = a0 + SEG, mid = a0 + SEG / 2;
-      const [x0, y0] = polar(94, a0), [x1, y1] = polar(94, a1);
+      const [x0, y0] = polar(89, a0), [x1, y1] = polar(89, a1);
       const jackpot = pct === 30;
-      const fill = jackpot ? "url(#iri)" : i % 2 ? "#15151f" : SLICE_COLORS[(i / 2) % 4];
+      const fill = jackpot ? "url(#iri)" : i % 2 ? "#1b1b28" : SLICE_COLORS[(i / 2) % 4];
       const ink = jackpot || i % 2 === 0 ? "#07070d" : "#f4f2ee";
-      svg += `<path class="slice" data-slice="${i}" d="M0 0L${x0} ${y0}A94 94 0 0 1 ${x1} ${y1}Z" fill="${fill}" stroke="#07070d" stroke-width="1.5"/>`;
-      svg += `<g transform="rotate(${mid})" fill="${ink}" text-anchor="middle">
-        <text y="-56" font-size="${jackpot ? 19 : 21}" font-weight="600" font-family="Schibsted Grotesk, sans-serif">${pct}%</text>
-        <text y="-42" font-size="${jackpot ? 6 : 7.5}" letter-spacing="${jackpot ? 0.6 : 1.2}" font-family="JetBrains Mono, monospace">${jackpot ? "JACKPOT" : "OFF"}</text>
-      </g>`;
+      disc += `<g class="slice" data-slice="${i}">
+        <path d="M0 0L${x0} ${y0}A89 89 0 0 1 ${x1} ${y1}Z" fill="${fill}" stroke="#07070d" stroke-width="1.6"/>
+        <g transform="rotate(${mid})" fill="${ink}" text-anchor="middle">
+          <text y="-59" font-size="24" font-weight="600" letter-spacing="-0.8" font-family="Schibsted Grotesk, sans-serif">${pct}<tspan font-size="14" dy="-6.5" dx="0.8">%</tspan></text>
+          ${jackpot ? `<text y="-46" font-size="6.4" font-weight="500" letter-spacing="0.5" font-family="JetBrains Mono, monospace">JACKPOT</text>` : ""}
+        </g></g>`;
     });
-    for (let i = 0; i < 16; i++) {
-      const [x, y] = polar(99.5, i * 22.5 + 11.25);
-      svg += `<circle class="bulb ${i % 2 ? "b2" : "b1"}" cx="${x}" cy="${y}" r="2.4"/>`;
+    SLICES.forEach((_, i) => {
+      const [x, y] = polar(90.5, i * SEG);
+      disc += `<circle cx="${x}" cy="${y}" r="2.1" fill="#f4f2ee"/>`;
+    });
+    wheelEl.innerHTML = disc + "</svg>";
+
+    let rim = `<svg viewBox="-106 -106 212 212"><circle r="99.5" fill="none" stroke="#15151f" stroke-width="10"/>
+      <circle r="104.6" fill="none" stroke="url(#iri)" stroke-width="1.4"/>`;
+    for (let i = 0; i < BULBS; i++) {
+      const [x, y] = polar(99.5, (i + 0.5) * (360 / BULBS));
+      rim += `<circle class="bulb" cx="${x}" cy="${y}" r="1.9"/>`;
     }
-    wheelEl.innerHTML = svg + "</svg>";
+    $("#wheelRim").innerHTML = rim + "</svg>";
   })();
+  const bulbs = $$(".bulb", stageEl);
+
+  // The wheel's angle lives in W.rot (degrees, clockwise). Tweens and drags
+  // write to it; this frame loop draws it, and lets the pegs push the pointer.
+  const W = { rot: 0 };
+  let lastRot = 0, flap = 0, flapV = 0, chase = 0, dragging = false, wheelRunning = false;
+  const FLAP_MAX = 27, BEFORE = 4, AFTER = 5; // degrees of wheel travel in which a peg touches the pointer
+
+  function lightChase() {
+    bulbs.forEach((b, i) => b.classList.toggle("lit", (i + chase) % 4 === 0));
+  }
+  function wheelFrame(time, delta) {
+    const dt = Math.min(0.04, delta / 1000);
+    const resting = !spinning && !dragging && !wheelState && !gsap.isTweening(W);
+    if (resting && !reduceMotion) W.rot += 5 * dt; // idle drift: it wants to be spun
+    const d = W.rot - lastRot;
+    const crossed = Math.floor(W.rot / SEG) !== Math.floor(lastRot / SEG);
+    lastRot = W.rot;
+    gsap.set(wheelEl, { rotation: W.rot });
+    if (crossed) { chase += d > 0 ? 3 : 1; lightChase(); }
+    if (reduceMotion) return;
+
+    const dir = d < 0 ? -1 : 1;
+    let past = ((W.rot * dir) % SEG + SEG) % SEG;
+    if (past > SEG - BEFORE) past -= SEG;
+    const touching = d !== 0 && past <= AFTER;
+    const push = touching ? ((past + BEFORE) / (BEFORE + AFTER)) * FLAP_MAX : crossed ? FLAP_MAX : 0;
+    flapV += (-900 * flap - 22 * flapV) * dt;
+    flap += flapV * dt;
+    if (push && -flap * dir < push) { flap = -push * dir; flapV = 0; }
+    gsap.set(pointerEl, { rotation: flap });
+    gsap.set(hubFace, { rotation: spinning ? flap * 0.3 : 0 });
+  }
+  function runWheel(on) {
+    if (on === wheelRunning) return;
+    wheelRunning = on;
+    lastRot = W.rot;
+    if (on) gsap.ticker.add(wheelFrame); else gsap.ticker.remove(wheelFrame);
+  }
+  lightChase();
 
   function pickSlice() {
     const total = SLICES.reduce((n, pct) => n + ODDS[pct], 0);
@@ -1341,34 +1454,82 @@
 
   function showWon(animate) {
     const { pct, code, slice } = wheelState;
-    $("#wonBig").innerHTML = pct === 30 ? `30% OFF<span>JACKPOT!</span>` : `${pct}% OFF`;
-    $("#wonCode").textContent = code;
+    const move = animate && !reduceMotion;
+    const jackpot = pct === 30;
+    const big = $("#wonBig");
+    big.innerHTML = `<span class="won-num">${pct}</span>% OFF${jackpot ? `<span class="won-jackpot">JACKPOT!</span>` : ""}`;
+    $("#wonCode").innerHTML = [...code].map((c) => `<span>${c}</span>`).join("");
     $("#wonCta").textContent = `SHOP WITH ${pct}% OFF`;
     $$(".slice", wheelEl).forEach((s) => s.classList.toggle("win", Number(s.dataset.slice) === slice));
+    stageEl.classList.add("won");
+    setFace(jackpot ? "jackpot" : pct >= 20 ? "big" : "win");
+    if (animate) $("#wheelSay").textContent = `You won ${pct}% off. Code ${code} is applied to your cart.`;
+
     const ask = $("#wheelAsk"), won = $("#wheelWon");
-    if (!animate || reduceMotion) { ask.hidden = true; won.hidden = false; return; }
-    ask.animate([{ opacity: 1, filter: "blur(0)" }, { opacity: 0, filter: "blur(4px)" }], { duration: 180, easing: "ease" }).onfinish = () => {
-      ask.hidden = true;
-      won.hidden = false;
-      won.animate([{ opacity: 0, filter: "blur(4px)", transform: "translateY(8px)" }, { opacity: 1, filter: "blur(0)", transform: "none" }],
-        { duration: 320, easing: EASE_OUT });
-      $(".wheel-hub").animate([{ transform: "translate(-50%,-50%) scale(1)" }, { transform: "translate(-50%,-50%) scale(1.18)" }, { transform: "translate(-50%,-50%) scale(1)" }],
-        { duration: 500, easing: EASE_OUT });
-    };
+    const swap = () => { ask.hidden = true; won.hidden = false; if (animate) $("#copyCode").focus({ preventScroll: true }); };
+    if (!move) return swap();
+
+    const count = { n: 0 };
+    const num = $(".won-num", big);
+    confetti(jackpot);
+    gsap.timeline()
+      .fromTo($(".slice.win", wheelEl), { scale: 1 }, { scale: 1.055, svgOrigin: "0 0", duration: 0.7, ease: "elastic.out(1, 0.4)" }, 0)
+      .to(ask, { opacity: 0, y: -10, duration: 0.18, ease: "power2.in" }, 0.1)
+      .add(() => { swap(); gsap.set(ask, { clearProps: "all" }); })
+      .from(won.children, { y: 22, opacity: 0, duration: 0.5, ease: "power3.out", stagger: 0.07, clearProps: "opacity,transform" })
+      .to(count, { n: pct, duration: 0.7, ease: "power2.out", onUpdate: () => { num.textContent = Math.round(count.n); } }, "<")
+      .from($$("#wonCode span"), { yPercent: 110, opacity: 0, duration: 0.4, ease: "back.out(2)", stagger: 0.035 }, "<0.15");
+  }
+
+  // Chamfered paper scraps in the shop's colours, thrown from the pointer.
+  function confetti(jackpot) {
+    const r = pointerEl.getBoundingClientRect();
+    const colors = [...SLICE_COLORS, "#f4f2ee"];
+    const n = jackpot ? 90 : 36;
+    for (let i = 0; i < n; i++) {
+      const el = document.createElement("i");
+      const hammie = jackpot && i % 9 === 0;
+      const size = hammie ? 40 : gsap.utils.random(7, 14);
+      el.className = `scrap ${hammie ? "hammie" : ""}`;
+      el.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px;width:${size}px;height:${hammie ? size : size * 0.7}px;`;
+      if (hammie) el.style.backgroundImage = `url(${DATA.logo})`; else el.style.background = colors[i % colors.length];
+      wheelModal.appendChild(el);
+      const up = gsap.utils.random(0.35, 0.6), down = gsap.utils.random(1.1, 1.7);
+      gsap.timeline({ onComplete: () => el.remove() })
+        .to(el, { x: gsap.utils.random(-1, 1) * (jackpot ? 460 : 280), rotation: gsap.utils.random(-720, 720), rotationX: hammie ? 0 : gsap.utils.random(-900, 900), duration: up + down, ease: "power1.out" }, 0)
+        .to(el, { y: gsap.utils.random(-170, -20), duration: up, ease: "power2.out" }, 0)
+        .to(el, { y: innerHeight * 0.8, duration: down, ease: "power2.in" }, up)
+        .to(el, { opacity: 0, duration: 0.3 }, up + down - 0.3);
+    }
+  }
+
+  const modalCard = $(".modal-card", wheelModal);
+  let wheelHideTimer = 0;
+  // The card grows out of the "Spin to win" pill and shrinks back into it.
+  function aimWheelCard() {
+    const r = spinPill.hidden ? null : $(".mini-wheel", spinPill).getBoundingClientRect();
+    modalCard.classList.toggle("from-pill", !!r);
+    modalCard.style.transformOrigin = r
+      ? `${r.left + r.width / 2 - modalCard.offsetLeft}px ${r.top + r.height / 2 - modalCard.offsetTop}px` : "";
   }
 
   function openWheel() {
-    if (!wheelModal.hidden) return;
+    if (wheelModal.classList.contains("open")) return;
+    clearTimeout(wheelHideTimer);
     wheelLastFocus = document.activeElement;
     wheelModal.hidden = false;
+    gsap.killTweensOf(W);
     if (wheelState) {
-      wheelEl.style.transition = "none";
-      wheelEl.style.transform = `rotate(${wheelState.rot}deg)`;
+      W.rot = wheelState.rot;
+      gsap.set(wheelEl, { rotation: W.rot });
       showWon(false);
     } else {
       $("#wheelAsk").hidden = false;
       $("#wheelWon").hidden = true;
+      if (!reduceMotion) gsap.fromTo(W, { rot: -150 }, { rot: 0, duration: 1.3, ease: "power3.out" });
+      runWheel(true);
     }
+    aimWheelCard();
     void wheelModal.offsetWidth;
     wheelModal.classList.add("open");
     document.body.classList.add("locked");
@@ -1376,66 +1537,126 @@
   }
 
   function closeWheel() {
-    if (wheelModal.hidden || spinning) return;
+    if (!wheelModal.classList.contains("open") || spinning) return;
+    aimWheelCard();
     wheelModal.classList.remove("open");
     try { sessionStorage.setItem("hammie-wheel-later", "1"); } catch (e) {}
     if (!drawer.classList.contains("open")) document.body.classList.remove("locked");
-    setTimeout(() => { wheelModal.hidden = true; }, 220);
+    wheelHideTimer = setTimeout(() => { wheelModal.hidden = true; runWheel(false); }, 260);
     if (wheelLastFocus && wheelLastFocus.isConnected) wheelLastFocus.focus({ preventScroll: true });
   }
 
-  function spin() {
+  // Button spin: a quick push up to speed, then a long coast. Built by adding
+  // up a speed curve, so the motion has no seams.
+  const pushAndCoast = (() => {
+    const N = 400, sum = [0];
+    for (let i = 1; i <= N; i++) {
+      const u = i / N;
+      const speed = u < 0.1 ? Math.sin((u / 0.1) * Math.PI / 2) : Math.pow(1 - (u - 0.1) / 0.9, 2.1);
+      sum.push(sum[i - 1] + speed);
+    }
+    return (u) => {
+      const k = u * N, i = Math.min(N - 1, Math.floor(k));
+      return (sum[i] + (sum[i + 1] - sum[i]) * (k - i)) / sum[N];
+    };
+  })();
+  const coast = (u) => 1 - Math.pow(1 - u, 3); // starts at 3x average speed
+
+  // flick: the speed of the visitor's throw in degrees per second (0 = button).
+  // The prize comes from ODDS either way; a throw only sets how the wheel turns.
+  function spin(flick = 0) {
     if (spinning || wheelState) return;
     spinning = true;
     spinBtn.disabled = true;
-    const slice = pickSlice();
-    const mid = slice * SEG + SEG / 2;
-    const jitter = (Math.random() - 0.5) * (SEG - 14);
-    const rot = 360 * (reduceMotion ? 2 : 6) + (360 - mid - jitter);
-    const dur = reduceMotion ? 1200 : 5200;
-
-    wheelEl.style.transition = "none";
-    wheelEl.style.transform = "rotate(0deg)";
-    void wheelEl.offsetWidth;
-    wheelEl.style.transition = `transform ${dur}ms cubic-bezier(0.12, 0.7, 0.08, 1)`;
-    wheelEl.style.transform = `rotate(${rot}deg)`;
+    spinBtn.style.minWidth = `${spinBtn.offsetWidth}px`; // the shorter label must not shrink it
+    $("span", spinBtn).textContent = "SPINNING";
     wheelModal.classList.add("spinning");
+    gsap.killTweensOf(W);
+    const slice = pickSlice();
+    const jitter = (Math.random() - 0.5) * (SEG - 14); // never stops on a peg
+    const stopAt = 360 - (slice * SEG + SEG / 2) - jitter;
+    const dir = flick < 0 ? -1 : 1;
+    // Distance from `start` to the next resting angle at least `min` degrees away.
+    const travel = (start, min) => min + ((((stopAt - start) * dir - min) % 360) + 360) % 360;
+    const done = () => finishSpin(slice);
 
-    // The pointer flicks every time a slice edge passes under it.
-    let lastIdx = -1;
-    const track = () => {
-      if (!spinning) return;
-      const m = getComputedStyle(wheelEl).transform;
-      if (m && m !== "none") {
-        const [a, b] = m.slice(m.indexOf("(") + 1, -1).split(",").map(Number);
-        const ang = (Math.atan2(b, a) * 180 / Math.PI + 360) % 360;
-        const idx = Math.floor(((360 - ang) % 360) / SEG);
-        if (lastIdx !== -1 && idx !== lastIdx && !reduceMotion) {
-          pointerEl.animate([{ transform: "translateX(-50%) rotate(0)" }, { transform: "translateX(-50%) rotate(-24deg)" }, { transform: "translateX(-50%) rotate(0)" }],
-            { duration: 130, easing: "ease-out" });
-        }
-        lastIdx = idx;
-      }
-      requestAnimationFrame(track);
-    };
-    requestAnimationFrame(track);
-
-    setTimeout(() => {
-      spinning = false;
-      spinBtn.disabled = false;
-      wheelModal.classList.remove("spinning");
-      const pct = SLICES[slice];
-      wheelState = { pct, code: `SQUEAK${pct}`, slice, rot };
-      sessionStore("hammie-wheel", wheelState);
-      if (!discount || discount.pct <= pct) applyCode(wheelState.code);
-      renderCart();
-      updatePill();
-      showWon(true);
-      $("#copyCode").focus({ preventScroll: true });
-    }, dur + 60);
+    if (reduceMotion) {
+      gsap.timeline({ onComplete: done })
+        .to(wheelEl, { opacity: 0, duration: 0.25 })
+        .add(() => { W.rot = stopAt; })
+        .to(wheelEl, { opacity: 1, duration: 0.35 }, "+=0.15");
+      return;
+    }
+    setFace("spin");
+    if (flick) {
+      const speed = gsap.utils.clamp(560, 1700, Math.abs(flick));
+      const dist = travel(W.rot, (speed * 5) / 3);
+      gsap.to(W, { rot: W.rot + dist * dir, duration: (dist * 3) / speed, ease: coast, onComplete: done });
+      return;
+    }
+    const wound = W.rot - 20;
+    gsap.timeline({ onComplete: done })
+      .to(W, { rot: wound, duration: 0.45, ease: "power2.inOut" })
+      .to(W, { rot: wound + travel(wound, 1800), duration: 5.6, ease: pushAndCoast });
   }
 
-  spinBtn.addEventListener("click", spin);
+  function finishSpin(slice) {
+    spinning = false;
+    spinBtn.disabled = false;
+    spinBtn.style.minWidth = "";
+    $("span", spinBtn).textContent = "SPIN THE WHEEL";
+    wheelModal.classList.remove("spinning");
+    const pct = SLICES[slice];
+    wheelState = { pct, code: `SQUEAK${pct}`, slice, rot: W.rot % 360 };
+    sessionStore("hammie-wheel", wheelState);
+    if (!discount || discount.pct <= pct) applyCode(wheelState.code);
+    renderCart();
+    updatePill();
+    showWon(true);
+  }
+
+  // Grab the disc and throw it, or tap the hamster.
+  (function grabWheel() {
+    let last = 0, moved = 0, samples = [], onHub = false;
+    const angle = (e) => {
+      const r = stageEl.getBoundingClientRect();
+      return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI;
+    };
+    stageEl.addEventListener("pointerdown", (e) => {
+      if (spinning || wheelState || e.button) return;
+      gsap.killTweensOf(W);
+      dragging = true;
+      onHub = !!e.target.closest(".wheel-hub");
+      last = angle(e); moved = 0; samples = [];
+      stageEl.setPointerCapture(e.pointerId);
+      stageEl.classList.add("grabbing");
+    });
+    stageEl.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const a = angle(e);
+      const d = ((a - last + 540) % 360) - 180; // shortest way round
+      last = a;
+      moved += Math.abs(d);
+      if (!onHub) W.rot += d; // angles this close to the axle are too jumpy to follow
+      samples.push([e.timeStamp, d]);
+    });
+    const release = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      stageEl.classList.remove("grabbing");
+      if (e.type === "pointercancel") return;
+      if (onHub) { spin(); return; }
+      const recent = samples.filter(([t]) => e.timeStamp - t < 120);
+      const span = recent.length ? Math.max(16, e.timeStamp - recent[0][0]) : 1;
+      const v = (recent.reduce((n, [, d]) => n + d, 0) / span) * 1000;
+      if (moved > 8 && Math.abs(v) > 110) spin(v);
+      else if (Math.abs(v) > 5) gsap.to(W, { rot: W.rot + v * 0.25, duration: 0.8, ease: "power2.out" });
+    };
+    stageEl.addEventListener("pointerup", release);
+    stageEl.addEventListener("pointercancel", release);
+  })();
+
+  spinBtn.addEventListener("click", () => spin());
   document.addEventListener("click", (e) => {
     if (e.target.closest("[data-wheel-close]")) closeWheel();
   });
@@ -1466,6 +1687,94 @@
       if (!wheelState) openWheel();
     };
     setTimeout(tryOpen, WHEEL_DELAY_MS);
+  }
+
+  // Past the hero the pill tucks its label away so it doesn't cover the hamsters.
+  const tuckPill = () => spinPill.classList.toggle("tucked", scrollY > 320 || home.hidden);
+  addEventListener("scroll", tuckPill, { passive: true });
+  new MutationObserver(tuckPill).observe(home, { attributes: true, attributeFilter: ["hidden"] });
+
+  /* ------------------------------------------------------------------ */
+  /* Nav highlight + magnetic buttons                                    */
+  /* ------------------------------------------------------------------ */
+  if (finePointer) {
+    const links = $("#links");
+    const ind = $(".link-ind", links);
+    links.addEventListener("pointerover", (e) => {
+      const t = e.target.closest("a, .menu-trigger");
+      if (!t || !links.contains(t)) return;
+      const a = links.getBoundingClientRect(), b = t.getBoundingClientRect();
+      const first = !ind.classList.contains("on");
+      if (first) ind.style.transition = "opacity 160ms ease"; // appear in place, then slide between links
+      ind.style.width = `${b.width}px`;
+      ind.style.height = `${b.height}px`;
+      ind.style.transform = `translate(${b.left - a.left}px, ${b.top - a.top}px)`;
+      if (first) { void ind.offsetWidth; ind.style.transition = ""; }
+      ind.classList.add("on");
+    });
+    links.addEventListener("pointerleave", () => ind.classList.remove("on"));
+  }
+
+  // Main actions lean toward a nearby pointer and snap back when it leaves.
+  // They move with the `translate` property, so press and hover transforms
+  // keep working, and distance is measured from the resting spot, so a button
+  // never slides out from under the pointer.
+  if (!reduceMotion && finePointer) {
+    const MAGNETS = [
+      { sel: ".btn-iri:not(.wide)", pull: 0.28, max: 12, reach: 34 },
+      { sel: ".spin-pill", pull: 0.3, max: 12, reach: 34 },
+      { sel: ".icon-btn", pull: 0.4, max: 9, reach: 18 },
+      { sel: ".heart-lg", pull: 0.35, max: 9, reach: 18 },
+      { sel: ".cart-btn", part: ".cart-inner", pull: 0.22, max: 11, reach: 0 },
+    ];
+    const active = new Map(); // element being moved -> its spring
+    let mouse = null, ticking = false;
+
+    // Only the top layer attracts: nothing moves behind an open dialog.
+    const layer = () => (!pay.hidden ? pay : wheelModal.classList.contains("open") ? wheelModal
+      : drawer.classList.contains("open") ? drawer : document);
+
+    const aim = () => {
+      active.forEach((m) => { m.tx = 0; m.ty = 0; });
+      if (!mouse) return;
+      const root = layer();
+      MAGNETS.forEach(({ sel, part, pull, max, reach }) => {
+        $$(sel, root).forEach((el) => {
+          const target = part ? $(part, el) : el;
+          const m = active.get(target);
+          const r = el.getBoundingClientRect();
+          if (!r.width || el.disabled) return;
+          const ox = m && !part ? m.x : 0, oy = m && !part ? m.y : 0;
+          const left = r.left - ox, top = r.top - oy;
+          const gapX = Math.max(left - mouse.x, 0, mouse.x - left - r.width);
+          const gapY = Math.max(top - mouse.y, 0, mouse.y - top - r.height);
+          if (Math.hypot(gapX, gapY) > reach) return;
+          const s = m || { x: 0, y: 0, vx: 0, vy: 0 };
+          s.tx = gsap.utils.clamp(-max, max, (mouse.x - left - r.width / 2) * pull);
+          s.ty = gsap.utils.clamp(-max, max, (mouse.y - top - r.height / 2) * pull);
+          active.set(target, s);
+        });
+      });
+    };
+    let dirty = false;
+    const tick = (time, delta) => {
+      if (dirty) { aim(); dirty = false; }
+      const dt = Math.min(0.032, delta / 1000);
+      active.forEach((m, el) => {
+        m.vx += ((m.tx - m.x) * 320 - m.vx * 17) * dt;
+        m.vy += ((m.ty - m.y) * 320 - m.vy * 17) * dt;
+        m.x += m.vx * dt; m.y += m.vy * dt;
+        const still = !m.tx && !m.ty && Math.abs(m.x) + Math.abs(m.y) < 0.05 && Math.abs(m.vx) + Math.abs(m.vy) < 1;
+        if (still || !el.isConnected) { el.style.translate = ""; active.delete(el); return; }
+        el.style.translate = `${m.x.toFixed(2)}px ${m.y.toFixed(2)}px`;
+      });
+      if (!active.size) { gsap.ticker.remove(tick); ticking = false; }
+    };
+    const wake = () => { dirty = true; if (!ticking) { ticking = true; gsap.ticker.add(tick); } };
+    document.addEventListener("pointermove", (e) => { mouse = { x: e.clientX, y: e.clientY }; wake(); }, { passive: true });
+    document.addEventListener("click", wake); // a click may have opened or closed a layer
+    addEventListener("scroll", wake, { passive: true });
+    document.documentElement.addEventListener("pointerleave", () => { mouse = null; wake(); });
   }
 
   updateBadge(false);

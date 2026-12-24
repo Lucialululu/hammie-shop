@@ -137,8 +137,10 @@ def build_page(version: float) -> str:
     html = (SHOP / "index.html").read_text(encoding="utf-8")
     css = (SHOP / "styles.css").read_text(encoding="utf-8")
     js = (SHOP / "app.js").read_text(encoding="utf-8")
+    gsap = (SHOP / "vendor" / "gsap.min.js").read_text(encoding="utf-8")
     return (
         html.replace("/*__CSS__*/", css)
+        .replace("/*__GSAP__*/", gsap)
         .replace("/*__DATA__*/", f"window.__SHOP__ = {payload};")
         .replace("/*__JS__*/", js)
     )

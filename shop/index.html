@@ -39,7 +39,8 @@
       <span class="logo-mark"><img id="logoImg" alt=""></span>
       <span class="logo-type"><small>HAMMIE</small><b>SHOP</b></span>
     </a>
-    <nav class="links" aria-label="Main">
+    <nav class="links" id="links" aria-label="Main">
+      <span class="link-ind" aria-hidden="true"></span>
       <a href="#" data-go="home">Home</a>
       <a href="#" data-go="shop">Shop</a>
       <a href="#" data-go="purchases" class="nav-purchases">Purchases<span class="nav-count" id="ordersCount" hidden></span></a>
@@ -58,18 +59,22 @@
       </div>
     </nav>
     <button class="cart-btn saved-btn" id="savedBtn" aria-label="Show saved hamsters">
+      <span class="cart-inner">
       <svg width="26" height="24" viewBox="0 0 24 22" aria-hidden="true" class="heart-icon">
         <path d="M12 20.5S2 14.4 2 7.6A5.1 5.1 0 0 1 7.2 2.5c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8A5.1 5.1 0 0 1 22 7.6c0 6.8-10 12.9-10 12.9z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
       </svg>
       <span class="badge empty" id="savedBadge">0</span>
+      </span>
     </button>
     <button class="cart-btn" id="cartBtn" aria-label="Open cart">
+      <span class="cart-inner">
       <svg width="30" height="28" viewBox="0 0 30 28" aria-hidden="true" class="cart-icon">
         <path d="M10 9V7a5 5 0 0 1 10 0v2" fill="none" stroke="currentColor" stroke-width="2"/>
         <path d="M3 9h24l-2 16H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
         <path d="M3 14h24" stroke="currentColor" stroke-width="2"/>
       </svg>
       <span class="badge" id="badge" aria-live="polite">0</span>
+      </span>
     </button>
   </div>
 </header>
@@ -191,8 +196,8 @@
   </div>
 </div>
 
-<button class="spin-pill" id="spinPill" data-go="wheel" hidden>
-  <span class="mini-wheel" aria-hidden="true"></span><span>Spin to win</span>
+<button class="spin-pill" id="spinPill" data-go="wheel" aria-label="Spin to win" hidden>
+  <span class="mini-wheel" aria-hidden="true"></span><span class="pill-label"><span>Spin to win</span></span>
 </button>
 
 <div class="modal" id="wheelModal" role="dialog" aria-modal="true" aria-labelledby="wheelTitle" hidden>
@@ -201,21 +206,25 @@
     <button class="icon-btn modal-close" data-wheel-close aria-label="Close">
       <svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
-    <div class="wheel-stage">
-      <div class="wheel-pointer" id="wheelPointer" aria-hidden="true"></div>
-      <div class="wheel" id="wheel" aria-hidden="true"></div>
-      <div class="wheel-hub" aria-hidden="true"><img id="hubImg" alt=""></div>
+    <div class="wheel-stage" id="wheelStage" aria-hidden="true">
+      <div class="wheel" id="wheel"></div>
+      <div class="wheel-rim" id="wheelRim"></div>
+      <div class="wheel-hub" id="wheelHub"><div class="hub-face" id="hubFace"></div></div>
+      <svg class="wheel-pointer" id="wheelPointer" viewBox="0 0 30 42">
+        <path d="M7 1H23L28 7L15 41L2 7Z" fill="#f4f2ee" stroke="#f4f2ee" stroke-width="1.5" stroke-linejoin="round"/>
+        <circle cx="15" cy="10" r="2.6" fill="#07070d"/>
+      </svg>
     </div>
+    <p class="sr-only" id="wheelSay" aria-live="polite"></p>
     <div class="wheel-copy">
       <div class="wheel-ask" id="wheelAsk">
-        <p class="eyebrow mono">ONE SPIN PER VISIT</p>
         <h2 id="wheelTitle">Spin the wheel, win a discount</h2>
-        <p class="muted">Every slice wins something. Up to 30% off your whole adoption, applied straight to your cart.</p>
+        <p class="muted">Every slice wins something. Up to 30% off your whole adoption, applied straight to your cart. One spin per visit.</p>
         <button class="btn-iri" id="spinBtn"><span>SPIN THE WHEEL</span></button>
+        <p class="wheel-hint muted">Or grab the wheel and give it a flick.</p>
         <button class="link-btn later" data-wheel-close>MAYBE LATER</button>
       </div>
       <div class="wheel-won" id="wheelWon" hidden>
-        <p class="eyebrow mono">YOU WON</p>
         <p class="won-big" id="wonBig"></p>
         <div class="code-box">
           <span class="mono" id="wonCode"></span>
@@ -230,6 +239,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script>/*__GSAP__*/</script>
 <script>/*__DATA__*/</script>
 <script>/*__JS__*/</script>
 </body>
